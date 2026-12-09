@@ -125,7 +125,7 @@ for page in client.news(q="news", paginate=True, max_pages=5):
     process(page["results"])
 ```
 
-`scroll` and `paginate` are mutually exclusive. `scroll=True` truncates strictly to `max_result`; `paginate=True` stops at `max_pages` or when the API returns no `next_page`. The version 1 methods support the same three modes (for example `client.latest_api(q="news", paginate=True)`), following `nextPage` instead.
+`scroll` and `paginate` are mutually exclusive. `scroll=True` truncates strictly to `max_result`; `paginate=True` stops at `max_pages` or when the API returns no `next_page`. The version 1 methods support the same three modes, following `nextPage` instead.
 
 ## Real-time news (WebSocket)
 
@@ -294,7 +294,7 @@ client = NewsDataApiClient(
 )
 ```
 
-`base_url` (and `set_base_url()`) is the API root without a version segment; the default is `https://newsdata.io/api`, and the client adds `/1/...` or `/2/...` itself. Before 0.4.0 it included the version (`https://newsdata.io/api/1/`), so drop the trailing `/1/` if you override it.
+`base_url` (and `set_base_url()`) is the API root without a version segment; the default is `https://newsdata.io/api`, and the client adds `/2/...` or `/1/...` itself. Before 0.4.0 it included the version (`https://newsdata.io/api/1/`), so drop the trailing `/1/` if you override it.
 
 A request that fails with a server error, a rate limit, or a network error is attempted 5 times by default, sleeping 2 s, 4 s, 8 s and 16 s between attempts (30 s in total; a single sleep never exceeds `retry_backoff_max`). A 429 response is instead retried after the server's `Retry-After` plus one second (both integer-seconds and HTTP-date forms are parsed); when `Retry-After` is longer than `retry_backoff_max`, the client does not wait and raises `NewsdataRateLimitError` with `retry_after` set. A 429 that waiting cannot fix is raised at once, without retrying: `ApiLimitExceeded` and `ApiKeyLimitExceeded` (credits used up) and `RegistrationLimitExceeded` (all the real-time registrations the plan allows are in use; delete one to free a slot). The API key is redacted in log output.
 
