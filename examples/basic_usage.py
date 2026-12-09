@@ -42,29 +42,30 @@ def main() -> None:
     # the block exits. You can also call ``client.close()`` yourself.
     with NewsDataApiClient(apikey, folder_path=out_dir) as client:
         # 1. Single request — the most common pattern.
-        response = client.latest_api(q="bitcoin", country="us", language="en")
+        response = client.news(q="bitcoin", country="us", language="en")
         results = response["results"]
         print(
-            f"latest: {len(results)} articles, "
-            f"total available: {response.get('totalResults')}"
+            f"news: {len(results)} articles, "
+            f"total available: {response.get('total_results')}"
         )
 
         # 2. Pagination — yields one response per page, capped at max_pages.
         for page_index, page in enumerate(
-            client.crypto_api(q="ethereum", paginate=True, max_pages=3),
+            client.crypto(q="ethereum", paginate=True, max_pages=3),
             start=1,
         ):
             print(f"  crypto page {page_index}: {len(page['results'])} articles")
 
-        # 3. Scroll — auto-follows nextPage cursors and merges into one dict.
-        merged = client.archive_api(
+        # 3. Scroll — auto-follows next_page cursors and merges into one dict.
+        # With from_date / to_date, news() returns historical news.
+        merged = client.news(
             q="apple",
             from_date="2024-01-01 00:00:00",
             to_date="2024-01-31 00:00:00",
             scroll=True,
             max_result=50,
         )
-        print(f"scrolled archive: {len(merged['results'])} articles")
+        print(f"scrolled historical news: {len(merged['results'])} articles")
 
         # 4. Persist results to CSV. ``folder_path`` was set on the client, so
         # we don't pass it again here.
@@ -81,7 +82,7 @@ def example_error_handling(apikey: str) -> None:
     """
     with NewsDataApiClient(apikey) as client:
         try:
-            client.latest_api(q="news")
+            client.news(q="news")
         except NewsdataAuthError as e:
             print(f"API key rejected (HTTP {e.status_code})")
         except NewsdataRateLimitError as e:
