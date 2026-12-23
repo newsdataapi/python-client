@@ -136,13 +136,19 @@ from newsdataapi import NewsDataApiClient, NewsDataApiWebSocket
 
 client = NewsDataApiClient("YOUR_API_KEY")
 ws = NewsDataApiWebSocket(client)
-response = ws.websocket_register(q="bitcoin", language="en")
+response = ws.websocket_register_news(q="bitcoin", language="en")
 registration_id = response["results"]["registration_id"]
 ```
 
-`websocket_register` takes the same filter parameters as `news()`, under the same names (`q`, `q_in_title`, `country`, `exclude_country`, `source_url`, `content`, `exclude_field`, `timezone`, …); the date, paging and sorting parameters, `id` and `url` don't apply to a standing query. Registering an identical query twice raises `NewsdataAPIError` with `status_code=409` — the existing id is in `e.response_body["results"]["registration_id"]`. `websocket_fetch()` lists every registered query: its `results` list has one entry per query, with the `registration_id`, the filters it was registered with (`query`), the number of devices streaming it now (`active_clients`) and when a device last connected (`last_used`, in UTC). `websocket_delete(registration_id)` removes one.
+`websocket_register_news` takes the same filter parameters as `news()`, under the same names (`q`, `q_in_title`, `country`, `exclude_country`, `source_url`, `content`, `exclude_field`, `timezone`, …); the date, paging and sorting parameters, `id` and `url` don't apply to a standing query. The original `websocket_register` still registers news but is deprecated: it emits a `DeprecationWarning` and will be removed in a future release. For financial-market news, `websocket_register_market` takes the filters of `market()` the same way (`market_id` included; no `category`, `exclude_category` or `region`) and needs market access on your plan:
 
-Then stream. Each yielded response has `status`, `total_results` and `results` keys, and its articles have the same layout as `news()` results (`id`, `url`, `published_at`, …, with related fields grouped under `media`, `source` and `ai`); the registration's `exclude_field` and `timezone` apply to them:
+```python
+response = ws.websocket_register_market(market_id=["aapl-us-vy", "msft-us-vy"])
+```
+
+Registering an identical query twice raises `NewsdataAPIError` with `status_code=409` — the existing id is in `e.response_body["results"]["registration_id"]`. `websocket_fetch()` lists every registered query: its `results` list has one entry per query, with the `registration_id`, its `stream_type` (`news` or `market`), the filters it was registered with (`query`), the number of devices streaming it now (`active_clients`) and when a device last connected (`last_used`, in UTC). `websocket_delete(registration_id)` removes one.
+
+Then stream. Each yielded response has `status`, `total_results` and `results` keys, and its articles have the same layout as `news()` results, or `market()` results for a market registration (with `market_id` and `ticker`, no `category` or `ai.region`): `id`, `url`, `published_at`, …, with related fields grouped under `media`, `source` and `ai`. The registration's `exclude_field` and `timezone` apply to them:
 
 ```python
 for response in ws.stream(registration_id):
@@ -173,7 +179,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Transient drops (network errors, server restarts, abnormal closes) are reconnected automatically with a capped exponential backoff. Pass `reconnect=False` to stop on the first disconnect instead. A permanent rejection — bad API key, missing WebSocket entitlement, unknown `registration_id`, device limit reached, or exhausted quota — raises `NewsdataWebSocketAuthError` and is **not** retried:
+Transient drops (network errors, server restarts, abnormal closes) are reconnected automatically with a capped exponential backoff. Pass `reconnect=False` to stop on the first disconnect instead. A permanent rejection — bad API key, missing WebSocket entitlement (or market access, for a market registration), unknown `registration_id`, device limit reached, or exhausted quota — raises `NewsdataWebSocketAuthError` and is **not** retried:
 
 ```python
 from newsdataapi import NewsdataWebSocketAuthError, NewsdataWebSocketError

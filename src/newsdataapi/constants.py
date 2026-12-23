@@ -24,7 +24,8 @@ SOURCES_V2_ENDPOINT = "2/sources"
 COUNT_NEWS_V2_ENDPOINT = "2/count/news"
 COUNT_MARKET_V2_ENDPOINT = "2/count/market"
 COUNT_CRYPTO_V2_ENDPOINT = "2/count/crypto"
-WEBSOCKET_REGISTER_ENDPOINT = "2/websocket/register"
+WEBSOCKET_REGISTER_NEWS_ENDPOINT = "2/websocket/register/news"
+WEBSOCKET_REGISTER_MARKET_ENDPOINT = "2/websocket/register/market"
 WEBSOCKET_FETCH_ENDPOINT = "2/websocket/fetch"
 WEBSOCKET_DELETE_ENDPOINT = "2/websocket/delete"
 
@@ -37,7 +38,6 @@ PAGINATION_DELAY = 1.0                # seconds slept between pages
 
 # Real-time WebSocket defaults (newsdataapi.NewsDataApiWebSocket).
 WS_BASE_URL = "wss://ws.newsdata.io/ws/event"
-WS_NEWS_TYPE = "news"           # feed a registered query matches against (only news so far)
 WS_POLICY_VIOLATION = 1008      # close code for a permanent connection rejection
 WS_RECONNECT_DELAY = 1.0        # seconds before the first reconnect; doubles each retry
 WS_RECONNECT_DELAY_MAX = 30.0   # cap on the reconnect delay
