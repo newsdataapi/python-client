@@ -13,6 +13,7 @@ import json
 import logging
 import sys
 import time
+import warnings
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -93,15 +94,16 @@ class NewsDataApiWebSocket:
     """NewsData.io real-time WebSocket service.
 
     Registers, lists, and deletes the account's real-time queries
-    (:meth:`websocket_register`, :meth:`websocket_fetch`,
-    :meth:`websocket_delete`) and streams the responses for a registered
-    query (:meth:`stream` / :meth:`stream_async`). The management calls go
-    through the wrapped :class:`~newsdataapi.NewsDataApiClient`::
+    (:meth:`websocket_register_news`, :meth:`websocket_register_market`,
+    :meth:`websocket_fetch`, :meth:`websocket_delete`) and streams the
+    responses for a registered query (:meth:`stream` / :meth:`stream_async`).
+    The management calls go through the wrapped
+    :class:`~newsdataapi.NewsDataApiClient`::
 
         client = NewsDataApiClient(apikey)
         ws = NewsDataApiWebSocket(client)
 
-        response = ws.websocket_register(q="bitcoin")
+        response = ws.websocket_register_news(q="bitcoin")
         registration_id = response["results"]["registration_id"]
 
         for response in ws.stream(registration_id):
@@ -192,6 +194,81 @@ class NewsDataApiWebSocket:
 
     # ---- query management -------------------------------------------------
 
+    def _register(self, endpoint: str, user_params: dict[str, Any]) -> dict[str, Any]:
+        params = _validate_params(user_params)
+        return self.api_client._request(endpoint, params, method="POST")
+
+    def websocket_register_news(
+        self,
+        *,
+        q: str | None = None,
+        q_in_title: str | None = None,
+        q_in_meta: str | None = None,
+        country: str | list[str] | None = None,
+        exclude_country: str | list[str] | None = None,
+        category: str | list[str] | None = None,
+        exclude_category: str | list[str] | None = None,
+        language: str | list[str] | None = None,
+        exclude_language: str | list[str] | None = None,
+        source_url: str | list[str] | None = None,
+        exclude_source_url: str | list[str] | None = None,
+        source_priority: str | None = None,
+        timezone: str | None = None,
+        content: bool | None = None,
+        image: bool | None = None,
+        video: bool | None = None,
+        remove_duplicate: bool | None = None,
+        tag: str | list[str] | None = None,
+        sentiment: str | None = None,
+        sentiment_score: float | None = None,
+        region: str | list[str] | None = None,
+        organization: str | list[str] | None = None,
+        creator: str | list[str] | None = None,
+        datatype: str | list[str] | None = None,
+        exclude_field: str | list[str] | None = None,
+        raw_query: str | None = None,
+    ) -> dict[str, Any]:
+        """Register a real-time WebSocket query for news.
+
+        Takes the filters of :meth:`~newsdataapi.NewsDataApiClient.news` that
+        apply to a standing query; the streamed articles have its layout. See
+        https://newsdata.io/documentation for parameter descriptions. The new
+        query's ``registration_id`` is in ``response["results"]``.
+
+        Replaces the deprecated :meth:`websocket_register`.
+        """
+        return self._register(
+            constants.WEBSOCKET_REGISTER_NEWS_ENDPOINT,
+            {
+                "q": q,
+                "q_in_title": q_in_title,
+                "q_in_meta": q_in_meta,
+                "country": country,
+                "exclude_country": exclude_country,
+                "category": category,
+                "exclude_category": exclude_category,
+                "language": language,
+                "exclude_language": exclude_language,
+                "source_url": source_url,
+                "exclude_source_url": exclude_source_url,
+                "source_priority": source_priority,
+                "timezone": timezone,
+                "content": content,
+                "image": image,
+                "video": video,
+                "remove_duplicate": remove_duplicate,
+                "tag": tag,
+                "sentiment": sentiment,
+                "sentiment_score": sentiment_score,
+                "region": region,
+                "organization": organization,
+                "creator": creator,
+                "datatype": datatype,
+                "exclude_field": exclude_field,
+                "raw_query": raw_query,
+            },
+        )
+
     def websocket_register(
         self,
         *,
@@ -222,20 +299,94 @@ class NewsDataApiWebSocket:
         exclude_field: str | list[str] | None = None,
         raw_query: str | None = None,
     ) -> dict[str, Any]:
-        """Register a real-time WebSocket query.
+        """Deprecated: use :meth:`websocket_register_news` (or
+        :meth:`websocket_register_market` for market news) instead. This
+        method will be removed in a future release.
 
-        See https://newsdata.io/documentation for parameter descriptions.
-        The new query's ``registration_id`` is in ``response["results"]``.
+        Registers a news query exactly as :meth:`websocket_register_news`
+        does, after emitting a :class:`DeprecationWarning`.
         """
-        params = _validate_params(
+        warnings.warn(
+            "websocket_register() is deprecated and will be removed in a future "
+            "release; use websocket_register_news() instead, or "
+            "websocket_register_market() for market news",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.websocket_register_news(
+            q=q,
+            q_in_title=q_in_title,
+            q_in_meta=q_in_meta,
+            country=country,
+            exclude_country=exclude_country,
+            category=category,
+            exclude_category=exclude_category,
+            language=language,
+            exclude_language=exclude_language,
+            source_url=source_url,
+            exclude_source_url=exclude_source_url,
+            source_priority=source_priority,
+            timezone=timezone,
+            content=content,
+            image=image,
+            video=video,
+            remove_duplicate=remove_duplicate,
+            tag=tag,
+            sentiment=sentiment,
+            sentiment_score=sentiment_score,
+            region=region,
+            organization=organization,
+            creator=creator,
+            datatype=datatype,
+            exclude_field=exclude_field,
+            raw_query=raw_query,
+        )
+
+    def websocket_register_market(
+        self,
+        *,
+        q: str | None = None,
+        q_in_title: str | None = None,
+        q_in_meta: str | None = None,
+        country: str | list[str] | None = None,
+        exclude_country: str | list[str] | None = None,
+        language: str | list[str] | None = None,
+        exclude_language: str | list[str] | None = None,
+        source_url: str | list[str] | None = None,
+        exclude_source_url: str | list[str] | None = None,
+        source_priority: str | None = None,
+        timezone: str | None = None,
+        content: bool | None = None,
+        image: bool | None = None,
+        video: bool | None = None,
+        remove_duplicate: bool | None = None,
+        tag: str | list[str] | None = None,
+        sentiment: str | None = None,
+        sentiment_score: float | None = None,
+        organization: str | list[str] | None = None,
+        market_id: str | list[str] | None = None,
+        creator: str | list[str] | None = None,
+        datatype: str | list[str] | None = None,
+        exclude_field: str | list[str] | None = None,
+        raw_query: str | None = None,
+    ) -> dict[str, Any]:
+        """Register a real-time WebSocket query for financial-market news.
+
+        Needs market access on the plan. Takes the filters of
+        :meth:`~newsdataapi.NewsDataApiClient.market` that apply to a standing
+        query, ``market_id`` included; the streamed articles have its layout
+        (``market_id`` and ``ticker``, no ``category`` or ``ai.region``). See
+        https://newsdata.io/documentation for parameter descriptions. The new
+        query's ``registration_id`` is in ``response["results"]``.
+        """
+        return self._register(
+            constants.WEBSOCKET_REGISTER_MARKET_ENDPOINT,
             {
                 "q": q,
                 "q_in_title": q_in_title,
                 "q_in_meta": q_in_meta,
                 "country": country,
                 "exclude_country": exclude_country,
-                "category": category,
-                "exclude_category": exclude_category,
                 "language": language,
                 "exclude_language": exclude_language,
                 "source_url": source_url,
@@ -249,23 +400,21 @@ class NewsDataApiWebSocket:
                 "tag": tag,
                 "sentiment": sentiment,
                 "sentiment_score": sentiment_score,
-                "region": region,
                 "organization": organization,
+                "market_id": market_id,
                 "creator": creator,
                 "datatype": datatype,
                 "exclude_field": exclude_field,
                 "raw_query": raw_query,
-            }
-        )
-        params["news_type"] = constants.WS_NEWS_TYPE
-        return self.api_client._request(
-            constants.WEBSOCKET_REGISTER_ENDPOINT, params, method="POST"
+            },
         )
 
     def websocket_fetch(self) -> dict[str, Any]:
         """List the registered WebSocket queries.
 
-        ``response["results"]`` holds one entry per query.
+        ``response["results"]`` holds one entry per query; its ``stream_type``
+        is ``"news"`` for a :meth:`websocket_register_news` query and
+        ``"market"`` for a :meth:`websocket_register_market` query.
         """
         return self.api_client._request(constants.WEBSOCKET_FETCH_ENDPOINT, {})
 

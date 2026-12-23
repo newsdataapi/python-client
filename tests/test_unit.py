@@ -8,7 +8,9 @@ API key.
 from __future__ import annotations
 
 import csv
+import inspect
 import sys
+import warnings
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -1914,7 +1916,8 @@ def test_v2_scroll_and_paginate_mutually_exclusive(client: NewsDataApiClient) ->
 # WebSocket query management (register / fetch / delete)
 # ===========================================================================
 
-WS_REGISTER_URL = "https://newsdata.io/api/2/websocket/register"
+WS_REGISTER_NEWS_URL = "https://newsdata.io/api/2/websocket/register/news"
+WS_REGISTER_MARKET_URL = "https://newsdata.io/api/2/websocket/register/market"
 WS_FETCH_URL = "https://newsdata.io/api/2/websocket/fetch"
 WS_DELETE_URL = "https://newsdata.io/api/2/websocket/delete"
 
@@ -1941,14 +1944,14 @@ def test_websocket_register_posts_query_params(
 ) -> None:
     """register POSTs, with every param (and the apikey) in the query string."""
     mocked_responses.post(
-        WS_REGISTER_URL,
+        WS_REGISTER_NEWS_URL,
         json={
             "status": "success",
             "results": {"message": "registered", "registration_id": "abc123"},
         },
         status=200,
     )
-    response = NewsDataApiWebSocket(client).websocket_register(
+    response = NewsDataApiWebSocket(client).websocket_register_news(
         q="pizza", country=["us", "gb"], image=True
     )
     assert response["results"]["registration_id"] == "abc123"
@@ -1962,19 +1965,21 @@ def test_websocket_register_posts_query_params(
 
 
 @requires_websocket
-def test_websocket_register_always_sends_news_type_news(
+def test_websocket_register_news_posts_to_register_news(
     client: NewsDataApiClient,
     mocked_responses: responses.RequestsMock,
 ) -> None:
+    """The endpoint names the stream: no news_type is sent."""
     mocked_responses.post(
-        WS_REGISTER_URL,
+        WS_REGISTER_NEWS_URL,
         json={"status": "success", "results": {"registration_id": "abc"}},
         status=200,
     )
-    NewsDataApiWebSocket(client).websocket_register(q="nvidia")
+    NewsDataApiWebSocket(client).websocket_register_news(q="nvidia")
     sent_url = mocked_responses.calls[0].request.url
     assert sent_url is not None
-    assert "news_type=news" in sent_url
+    assert sent_url.startswith(WS_REGISTER_NEWS_URL + "?")
+    assert "news_type" not in sent_url
 
 
 @requires_websocket
@@ -1983,7 +1988,7 @@ def test_websocket_register_mutex_validation_applies(
 ) -> None:
     """The shared mutex groups guard register too — no request is sent."""
     with pytest.raises(NewsdataValidationError):
-        NewsDataApiWebSocket(client).websocket_register(q="a", q_in_title="b")
+        NewsDataApiWebSocket(client).websocket_register_news(q="a", q_in_title="b")
 
 
 @requires_websocket
@@ -1992,24 +1997,23 @@ def test_websocket_register_raw_query(
     mocked_responses: responses.RequestsMock,
 ) -> None:
     mocked_responses.post(
-        WS_REGISTER_URL,
+        WS_REGISTER_NEWS_URL,
         json={"status": "success", "results": {"registration_id": "abc"}},
         status=200,
     )
-    NewsDataApiWebSocket(client).websocket_register(raw_query="q=pizza")
+    NewsDataApiWebSocket(client).websocket_register_news(raw_query="q=pizza")
     sent_url = mocked_responses.calls[0].request.url
     assert sent_url is not None
     assert "q=pizza" in sent_url
-    assert "news_type=news" in sent_url
 
 
 @requires_websocket
 def test_websocket_register_raw_query_rejects_unknown_param(
     client: NewsDataApiClient,
 ) -> None:
-    """size is valid on latest_api but not on websocket/register."""
+    """size is valid on latest_api but not on the register endpoints."""
     with pytest.raises(NewsdataValidationError):
-        NewsDataApiWebSocket(client).websocket_register(raw_query="q=pizza&size=10")
+        NewsDataApiWebSocket(client).websocket_register_news(raw_query="q=pizza&size=10")
 
 
 @requires_websocket
@@ -2018,7 +2022,174 @@ def test_websocket_register_raw_query_rejects_v1_name(
 ) -> None:
     """Register takes the v2 parameter names only — no request is sent."""
     with pytest.raises(NewsdataValidationError):
-        NewsDataApiWebSocket(client).websocket_register(raw_query="qInTitle=pizza")
+        NewsDataApiWebSocket(client).websocket_register_news(raw_query="qInTitle=pizza")
+
+
+@requires_websocket
+def test_websocket_register_is_deprecated_and_registers_news(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+) -> None:
+    """The original name still registers news, with a DeprecationWarning that
+    names the new methods and points at the caller's line."""
+    mocked_responses.post(
+        WS_REGISTER_NEWS_URL,
+        json={"status": "success", "results": {"registration_id": "abc"}},
+        status=200,
+    )
+    with pytest.warns(DeprecationWarning) as record:
+        response = NewsDataApiWebSocket(client).websocket_register(
+            q="pizza", category="business"
+        )
+    assert len(record) == 1
+    message = str(record[0].message)
+    assert "websocket_register_news()" in message
+    assert "websocket_register_market()" in message
+    assert "removed in a future release" in message
+    assert Path(record[0].filename).name == Path(__file__).name  # stacklevel=2
+    assert response["results"]["registration_id"] == "abc"
+    sent_url = mocked_responses.calls[0].request.url
+    assert sent_url is not None
+    assert "q=pizza" in sent_url
+    assert "category=business" in sent_url
+
+
+@requires_websocket
+def test_websocket_register_keeps_its_signature() -> None:
+    """The deprecated name takes exactly what websocket_register_news takes."""
+    assert (
+        inspect.signature(NewsDataApiWebSocket.websocket_register).parameters
+        == inspect.signature(NewsDataApiWebSocket.websocket_register_news).parameters
+    )
+
+
+@requires_websocket
+def test_websocket_register_new_methods_do_not_warn(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+) -> None:
+    for url in (WS_REGISTER_NEWS_URL, WS_REGISTER_MARKET_URL):
+        mocked_responses.post(
+            url,
+            json={"status": "success", "results": {"registration_id": "abc"}},
+            status=200,
+        )
+    ws = NewsDataApiWebSocket(client)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        ws.websocket_register_news(q="pizza")
+        ws.websocket_register_market(market_id="aapl-us-vy")
+    assert len(mocked_responses.calls) == 2
+
+
+@requires_websocket
+def test_websocket_register_market_params_are_news_params_adjusted() -> None:
+    """Market takes the news filters without category, exclude_category and
+    region, plus market_id; neither method takes news_type."""
+    news = set(inspect.signature(NewsDataApiWebSocket.websocket_register_news).parameters)
+    market = set(inspect.signature(NewsDataApiWebSocket.websocket_register_market).parameters)
+    assert market == (news - {"category", "exclude_category", "region"}) | {"market_id"}
+    assert "news_type" not in news
+    assert "news_type" not in market
+
+
+@requires_websocket
+def test_websocket_register_news_sends_its_filters(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+) -> None:
+    mocked_responses.post(
+        WS_REGISTER_NEWS_URL,
+        json={"status": "success", "results": {"registration_id": "abc"}},
+        status=200,
+    )
+    NewsDataApiWebSocket(client).websocket_register_news(q="nvidia", category="business")
+    sent_url = mocked_responses.calls[0].request.url
+    assert sent_url is not None
+    assert "category=business" in sent_url
+
+
+@requires_websocket
+def test_websocket_register_market_posts_to_register_market(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+) -> None:
+    """The endpoint names the stream: no news_type is sent."""
+    mocked_responses.post(
+        WS_REGISTER_MARKET_URL,
+        json={"status": "success", "results": {"registration_id": "abc"}},
+        status=200,
+    )
+    response = NewsDataApiWebSocket(client).websocket_register_market(
+        market_id=["aapl-us-vy", "msft-us-vy"], image=True
+    )
+    assert response["results"]["registration_id"] == "abc"
+    sent = mocked_responses.calls[0].request
+    assert sent.url is not None
+    assert sent.url.startswith(WS_REGISTER_MARKET_URL + "?")
+    assert "news_type" not in sent.url
+    assert "market_id=aapl-us-vy%2Cmsft-us-vy" in sent.url
+    assert "image=1" in sent.url
+    assert "apikey=test_key_xxx" in sent.url
+    assert not sent.body  # params travel in the query string, not a body
+
+
+@requires_websocket
+def test_websocket_register_market_shared_validation_applies(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+) -> None:
+    """The shared mutex and sentiment_score rules guard market too."""
+    ws = NewsDataApiWebSocket(client)
+    with pytest.raises(NewsdataValidationError):
+        ws.websocket_register_market(q="a", q_in_title="b")
+    with pytest.raises(NewsdataValidationError):
+        ws.websocket_register_market(q="a", sentiment_score=50)
+    assert len(mocked_responses.calls) == 0
+
+
+@requires_websocket
+def test_websocket_register_market_raw_query(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+) -> None:
+    mocked_responses.post(
+        WS_REGISTER_MARKET_URL,
+        json={"status": "success", "results": {"registration_id": "abc"}},
+        status=200,
+    )
+    NewsDataApiWebSocket(client).websocket_register_market(
+        raw_query="q=earnings&market_id=aapl-us-vy"
+    )
+    sent_url = mocked_responses.calls[0].request.url
+    assert sent_url is not None
+    assert "q=earnings" in sent_url
+    assert "market_id=aapl-us-vy" in sent_url
+
+
+@requires_websocket
+@pytest.mark.parametrize(
+    ("method", "raw_query", "param"),
+    [
+        ("websocket_register_market", "q=earnings&category=business", "category"),
+        ("websocket_register_market", "q=earnings&region=london", "region"),
+        ("websocket_register_market", "news_type=news&q=earnings", "news_type"),
+        ("websocket_register_news", "market_id=aapl-us-vy", "market_id"),
+        ("websocket_register_news", "news_type=market&q=earnings", "news_type"),
+    ],
+)
+def test_websocket_register_raw_query_takes_only_own_params(
+    client: NewsDataApiClient,
+    mocked_responses: responses.RequestsMock,
+    method: str,
+    raw_query: str,
+    param: str,
+) -> None:
+    """Each method's raw_query takes only that method's parameters; no request is sent."""
+    with pytest.raises(NewsdataValidationError) as exc_info:
+        getattr(NewsDataApiWebSocket(client), method)(raw_query=raw_query)
+    assert exc_info.value.param == param
+    assert len(mocked_responses.calls) == 0
 
 
 @requires_websocket
@@ -2027,11 +2198,11 @@ def test_websocket_register_sends_exclude_source_url(
     mocked_responses: responses.RequestsMock,
 ) -> None:
     mocked_responses.post(
-        WS_REGISTER_URL,
+        WS_REGISTER_NEWS_URL,
         json={"status": "success", "results": {"registration_id": "abc"}},
         status=200,
     )
-    NewsDataApiWebSocket(client).websocket_register(
+    NewsDataApiWebSocket(client).websocket_register_news(
         q="pizza", exclude_source_url=["bbc.com", "cnn.com"]
     )
     sent_url = mocked_responses.calls[0].request.url
@@ -2046,7 +2217,7 @@ def test_websocket_register_duplicate_409(
 ) -> None:
     """A duplicate registration raises immediately, carrying the existing id."""
     mocked_responses.post(
-        WS_REGISTER_URL,
+        WS_REGISTER_NEWS_URL,
         json={
             "status": "error",
             "results": {
@@ -2058,7 +2229,7 @@ def test_websocket_register_duplicate_409(
         status=409,
     )
     with pytest.raises(NewsdataAPIError) as exc_info:
-        NewsDataApiWebSocket(client).websocket_register(q="pizza")
+        NewsDataApiWebSocket(client).websocket_register_news(q="pizza")
     assert exc_info.value.status_code == 409
     assert exc_info.value.response_body is not None
     assert (
@@ -2073,9 +2244,9 @@ def test_websocket_register_403_raises_auth(
     mocked_responses: responses.RequestsMock,
 ) -> None:
     """No WebSocket entitlement on the plan -> NewsdataAuthError."""
-    mocked_responses.post(WS_REGISTER_URL, json={"status": "error"}, status=403)
+    mocked_responses.post(WS_REGISTER_NEWS_URL, json={"status": "error"}, status=403)
     with pytest.raises(NewsdataAuthError):
-        NewsDataApiWebSocket(client).websocket_register(q="pizza")
+        NewsDataApiWebSocket(client).websocket_register_news(q="pizza")
 
 
 @requires_websocket
@@ -2086,9 +2257,9 @@ def test_websocket_register_429_exhausts_to_rate_limit(
 ) -> None:
     """429 retries with backoff, then raises."""
     for _ in range(client.max_retries):
-        mocked_responses.post(WS_REGISTER_URL, json={"status": "error"}, status=429)
+        mocked_responses.post(WS_REGISTER_NEWS_URL, json={"status": "error"}, status=429)
     with pytest.raises(NewsdataRateLimitError):
-        NewsDataApiWebSocket(client).websocket_register(q="pizza")
+        NewsDataApiWebSocket(client).websocket_register_news(q="pizza")
 
 
 @requires_websocket
@@ -2106,7 +2277,7 @@ def test_websocket_fetch_returns_queries(
                     "registration_id": "abc123",
                     "active_clients": 2,
                     "last_used": "2026-11-20T10:15:00Z",
-                    "news_type": "news",
+                    "stream_type": "news",
                     "query": {"q": "pizza"},
                 }
             ],

@@ -123,5 +123,6 @@ class NewsdataWebSocketError(NewsdataException):
 
 class NewsdataWebSocketAuthError(NewsdataWebSocketError):
     """The server rejected the WebSocket connection — bad API key, missing
-    WebSocket entitlement, unknown ``registration_id``, device limit reached,
-    or exhausted quota. Not retried."""
+    WebSocket entitlement (or market access, for a market registration),
+    unknown ``registration_id``, device limit reached, or exhausted quota. Not
+    retried."""
